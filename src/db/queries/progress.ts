@@ -2,11 +2,15 @@ import { db } from "../index";
 import { exerciseMaxes, setLogs, workoutSessions } from "../schema";
 import { eq, desc, and, sql } from "drizzle-orm";
 
-export async function getExerciseMaxes() {
-  return db.select().from(exerciseMaxes).orderBy(desc(exerciseMaxes.updatedAt));
+export async function getExerciseMaxes(userId: string) {
+  return db
+    .select()
+    .from(exerciseMaxes)
+    .where(eq(exerciseMaxes.userId, userId))
+    .orderBy(desc(exerciseMaxes.updatedAt));
 }
 
-export async function getExerciseProgressData(exerciseName: string) {
+export async function getExerciseProgressData(userId: string, exerciseName: string) {
   const logs = await db
     .select({
       date: workoutSessions.date,
@@ -15,7 +19,12 @@ export async function getExerciseProgressData(exerciseName: string) {
     })
     .from(setLogs)
     .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
-    .where(eq(setLogs.exerciseName, exerciseName))
+    .where(
+      and(
+        eq(workoutSessions.userId, userId),
+        eq(setLogs.exerciseName, exerciseName),
+      ),
+    )
     .orderBy(workoutSessions.date);
 
   // Group by date, take max weight per date
@@ -31,10 +40,12 @@ export async function getExerciseProgressData(exerciseName: string) {
   return Array.from(byDate.entries()).map(([date, weight]) => ({ date, weight }));
 }
 
-export async function getTopExercises(limit: number = 8) {
+export async function getTopExercises(userId: string, limit: number = 8) {
   const result = await db
     .select({ exerciseName: setLogs.exerciseName })
     .from(setLogs)
+    .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
+    .where(eq(workoutSessions.userId, userId))
     .groupBy(setLogs.exerciseName)
     .orderBy(desc(sql`count(*)`))
     .limit(limit);
@@ -42,7 +53,7 @@ export async function getTopExercises(limit: number = 8) {
   return result.map(r => r.exerciseName).filter(Boolean) as string[];
 }
 
-export async function getWeeklyInsights() {
+export async function getWeeklyInsights(userId: string) {
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
   const dateStr = sevenDaysAgo.toISOString().split("T")[0];
@@ -59,9 +70,10 @@ export async function getWeeklyInsights() {
     .leftJoin(setLogs, eq(setLogs.sessionId, workoutSessions.id))
     .where(
       and(
+        eq(workoutSessions.userId, userId),
         eq(workoutSessions.status, "completed"),
-        sql`${workoutSessions.date} >= ${dateStr}`
-      )
+        sql`${workoutSessions.date} >= ${dateStr}`,
+      ),
     );
 
   return {
@@ -77,10 +89,17 @@ export async function getWeeklyInsights() {
 // Used so the chat assistant has weight context for any exercise the user mentions —
 // not just today's prescribed list. Bounded by `limit` (most-recently-touched first).
 // `excludeDate` filters out an in-progress day so prompt-caching stays valid through the workout.
-export async function getAllExerciseBaselines(limit: number = 40, excludeDate?: string) {
+export async function getAllExerciseBaselines(userId: string, limit: number = 40, excludeDate?: string) {
   const whereClause = excludeDate
-    ? sql`${setLogs.exerciseName} IS NOT NULL AND ${workoutSessions.date} < ${excludeDate}`
-    : sql`${setLogs.exerciseName} IS NOT NULL`;
+    ? and(
+        eq(workoutSessions.userId, userId),
+        sql`${setLogs.exerciseName} IS NOT NULL`,
+        sql`${workoutSessions.date} < ${excludeDate}`,
+      )
+    : and(
+        eq(workoutSessions.userId, userId),
+        sql`${setLogs.exerciseName} IS NOT NULL`,
+      );
   const rows = await db
     .select({
       date: workoutSessions.date,
@@ -95,7 +114,6 @@ export async function getAllExerciseBaselines(limit: number = 40, excludeDate?: 
     .where(whereClause)
     .orderBy(desc(workoutSessions.date), desc(setLogs.sessionId), setLogs.setNumber);
 
-  // Group by exercise. First entry per exercise is the most-recent session.
   const grouped = new Map<
     string,
     {
@@ -146,10 +164,17 @@ export async function getAllExerciseBaselines(limit: number = 40, excludeDate?: 
     }));
 }
 
-export async function getExerciseHistory(exerciseName: string, limit: number = 4, excludeDate?: string) {
+export async function getExerciseHistory(userId: string, exerciseName: string, limit: number = 4, excludeDate?: string) {
   const whereClause = excludeDate
-    ? and(eq(setLogs.exerciseName, exerciseName), sql`${workoutSessions.date} < ${excludeDate}`)
-    : eq(setLogs.exerciseName, exerciseName);
+    ? and(
+        eq(workoutSessions.userId, userId),
+        eq(setLogs.exerciseName, exerciseName),
+        sql`${workoutSessions.date} < ${excludeDate}`,
+      )
+    : and(
+        eq(workoutSessions.userId, userId),
+        eq(setLogs.exerciseName, exerciseName),
+      );
   const logs = await db
     .select({
       date: workoutSessions.date,

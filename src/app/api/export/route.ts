@@ -1,10 +1,13 @@
 import { db } from "@/db";
 import { workoutSessions, setLogs, workoutTemplates } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { auth } from "@clerk/nextjs/server";
+import { eq, desc, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const { userId } = await auth();
+  if (!userId) return Response.json({ error: "Not authenticated" }, { status: 401 });
   // Single join query: sessions + templates + set logs
   const data = await db
     .select({
@@ -20,7 +23,7 @@ export async function GET() {
     .from(workoutSessions)
     .innerJoin(setLogs, eq(setLogs.sessionId, workoutSessions.id))
     .leftJoin(workoutTemplates, eq(workoutTemplates.id, workoutSessions.workoutTemplateId))
-    .where(eq(workoutSessions.status, "completed"))
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.status, "completed")))
     .orderBy(desc(workoutSessions.date), setLogs.exerciseName, setLogs.setNumber);
 
   const rows: string[] = [

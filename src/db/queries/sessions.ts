@@ -2,50 +2,51 @@ import { db } from "../index";
 import { workoutSessions, setLogs, workoutTemplates } from "../schema";
 import { eq, desc, and, sql } from "drizzle-orm";
 
-export async function getTodaySession() {
+export async function getTodaySession(userId: string) {
   const today = new Date().toISOString().split("T")[0];
   const rows = await db
     .select()
     .from(workoutSessions)
-    .where(eq(workoutSessions.date, today))
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.date, today)))
     .orderBy(desc(workoutSessions.id))
     .limit(1);
   return rows[0] || null;
 }
 
-export async function getActiveSession() {
+export async function getActiveSession(userId: string) {
   const rows = await db
     .select()
     .from(workoutSessions)
-    .where(eq(workoutSessions.status, "active"))
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.status, "active")))
     .limit(1);
   return rows[0] || null;
 }
 
-export async function getLastCompletedSession() {
+export async function getLastCompletedSession(userId: string) {
   const rows = await db
     .select()
     .from(workoutSessions)
-    .where(eq(workoutSessions.status, "completed"))
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.status, "completed")))
     .orderBy(desc(workoutSessions.completedAt))
     .limit(1);
   return rows[0] || null;
 }
 
-export async function cleanupAbandonedSessions() {
+export async function cleanupAbandonedSessions(userId: string) {
   const today = new Date().toISOString().split("T")[0];
   await db
     .update(workoutSessions)
     .set({ status: "skipped" })
     .where(
       and(
+        eq(workoutSessions.userId, userId),
         eq(workoutSessions.status, "active"),
-        sql`${workoutSessions.date} < ${today}`
-      )
+        sql`${workoutSessions.date} < ${today}`,
+      ),
     );
 }
 
-export async function getWorkoutHistory(limit: number = 20) {
+export async function getWorkoutHistory(userId: string, limit: number = 20) {
   const sessions = await db
     .select({
       id: workoutSessions.id,
@@ -55,7 +56,7 @@ export async function getWorkoutHistory(limit: number = 20) {
       workoutTemplateId: workoutSessions.workoutTemplateId,
     })
     .from(workoutSessions)
-    .where(eq(workoutSessions.status, "completed"))
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.status, "completed")))
     .orderBy(desc(workoutSessions.date))
     .limit(limit);
 

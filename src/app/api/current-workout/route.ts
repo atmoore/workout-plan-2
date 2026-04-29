@@ -1,18 +1,22 @@
 import { getCurrentWorkout } from "@/db/queries";
+import { auth } from "@clerk/nextjs/server";
 import { db } from "@/db";
 import { workoutSessions, setLogs } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const data = await getCurrentWorkout();
+  const { userId } = await auth();
+  if (!userId) return Response.json({ error: "Not authenticated" }, { status: 401 });
 
-  // Check for active session
+  const data = await getCurrentWorkout(userId);
+
+  // Check for active session — scoped to this user.
   const activeSessions = await db
     .select()
     .from(workoutSessions)
-    .where(eq(workoutSessions.status, "active"))
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.status, "active")))
     .limit(1);
 
   let activeSessionInfo = null;

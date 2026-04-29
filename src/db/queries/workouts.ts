@@ -51,13 +51,30 @@ export type CurrentWorkoutData = {
 
 // ─── Queries ────────────────────────────────────────────────────────────────
 
-export async function getUserProfile(): Promise<UserProfile | null> {
-  const rows = await db.select().from(userProfile).limit(1);
+// Multi-tenant: every per-user query takes the Clerk userId. The chat route
+// and server actions pull userId from auth() and pass it through.
+//
+// `getUserProfile` will return null if no profile exists yet for this userId
+// — call sites should treat that as "needs onboarding."
+
+export async function getUserProfile(userId: string): Promise<UserProfile | null> {
+  const rows = await db.select().from(userProfile).where(eq(userProfile.userId, userId)).limit(1);
   return rows[0] ?? null;
 }
 
-export async function getCurrentWorkout(): Promise<CurrentWorkoutData | null> {
-  const profile = await getUserProfile();
+// Ensure a userProfile row exists for this user. Called on first request after sign-in.
+export async function ensureUserProfile(userId: string): Promise<UserProfile> {
+  const existing = await getUserProfile(userId);
+  if (existing) return existing;
+  const [created] = await db
+    .insert(userProfile)
+    .values({ userId, units: "lbs", currentWeekNumber: 1, currentDayNumber: 1 })
+    .returning();
+  return created;
+}
+
+export async function getCurrentWorkout(userId: string): Promise<CurrentWorkoutData | null> {
+  const profile = await getUserProfile(userId);
   if (!profile) return null;
   if (!profile.currentProgramId || !profile.currentPhaseId) return null;
 
@@ -96,12 +113,13 @@ export async function getCurrentWorkout(): Promise<CurrentWorkoutData | null> {
     subsByExercise.get(sub.exerciseTemplateId)!.push(sub);
   }
 
-  // Active prescriptions for this (program, week, day).
+  // Active prescriptions for this (program, week, day) — scoped to this user.
   const prescriptionRows = await db
     .select()
     .from(exercisePrescriptions)
     .where(
       and(
+        eq(exercisePrescriptions.userId, userId),
         eq(exercisePrescriptions.programId, profile.currentProgramId!),
         eq(exercisePrescriptions.weekNumber, currentWeekNumber),
         eq(exercisePrescriptions.dayNumber, currentDayNumber),
@@ -114,8 +132,8 @@ export async function getCurrentWorkout(): Promise<CurrentWorkoutData | null> {
     prescriptionsByName.set(p.exerciseName.toLowerCase(), p);
   }
 
-  // Pull exercise maxes once so we can suggest weights when no prescription exists.
-  const allMaxes = await db.select().from(exerciseMaxes);
+  // Pull exercise maxes (scoped to this user) so we can suggest weights when no prescription exists.
+  const allMaxes = await db.select().from(exerciseMaxes).where(eq(exerciseMaxes.userId, userId));
   const maxesByName = new Map<string, number>();
   for (const m of allMaxes) {
     if (m.weight !== null) maxesByName.set(m.exerciseName.toLowerCase(), Number(m.weight));
@@ -163,8 +181,8 @@ export async function getCurrentWorkout(): Promise<CurrentWorkoutData | null> {
   };
 }
 
-export async function getWeekWorkouts() {
-  const profile = await getUserProfile();
+export async function getWeekWorkouts(userId: string) {
+  const profile = await getUserProfile(userId);
   if (!profile?.currentProgramId || !profile.currentPhaseId) return null;
 
   const currentWeeks = await db
@@ -187,6 +205,7 @@ export async function getWeekWorkouts() {
     .from(exercisePrescriptions)
     .where(
       and(
+        eq(exercisePrescriptions.userId, userId),
         eq(exercisePrescriptions.programId, profile.currentProgramId),
         eq(exercisePrescriptions.weekNumber, currentWeek.weekNumber),
         eq(exercisePrescriptions.active, true),
@@ -229,7 +248,7 @@ export async function getWeekWorkouts() {
   const [phase] = await db.select().from(phases).where(eq(phases.id, profile.currentPhaseId!));
 
   const { getTodaySession } = await import("./sessions");
-  const todaySession = await getTodaySession();
+  const todaySession = await getTodaySession(userId);
 
   return {
     profile,
@@ -243,8 +262,8 @@ export async function getWeekWorkouts() {
   };
 }
 
-export async function advanceDay(): Promise<void> {
-  const profile = await getUserProfile();
+export async function advanceDay(userId: string): Promise<void> {
+  const profile = await getUserProfile(userId);
   if (!profile) return;
   if (!profile.currentPhaseId) return;
 

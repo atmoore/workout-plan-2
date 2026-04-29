@@ -8,7 +8,7 @@ import {
   userProfile,
 } from "../schema";
 import { eq, sql } from "drizzle-orm";
-import { getUserProfile } from "./workouts";
+import { ensureUserProfile } from "./workouts";
 
 export async function getAllPrograms() {
   return db.select().from(programs).orderBy(programs.name);
@@ -54,16 +54,8 @@ export async function getAllProgramsWithDetails() {
   });
 }
 
-export async function switchProgram(programId: number) {
-  let profile = await getUserProfile();
-
-  if (!profile) {
-    const [newProfile] = await db
-      .insert(userProfile)
-      .values({ units: "lbs" })
-      .returning();
-    profile = newProfile;
-  }
+export async function switchProgram(userId: string, programId: number) {
+  const profile = await ensureUserProfile(userId);
 
   const programPhases = await db
     .select()

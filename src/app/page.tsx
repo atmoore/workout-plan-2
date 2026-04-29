@@ -1,12 +1,18 @@
-import { getWeekWorkouts, getAllPrograms, cleanupAbandonedSessions } from "@/db/queries";
+import { getWeekWorkouts, getAllPrograms, cleanupAbandonedSessions, ensureUserProfile } from "@/db/queries";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
 import { TodayView } from "@/components/today-view";
 import { Onboarding } from "@/components/onboarding";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  await cleanupAbandonedSessions();
-  const data = await getWeekWorkouts();
+  const { userId } = await auth();
+  if (!userId) redirect("/sign-in");
+
+  await ensureUserProfile(userId);
+  await cleanupAbandonedSessions(userId);
+  const data = await getWeekWorkouts(userId);
 
   if (!data) {
     const programs = await getAllPrograms();

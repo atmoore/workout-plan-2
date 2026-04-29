@@ -80,6 +80,9 @@ export const substitutions = pgTable("substitutions", {
 
 export const userProfile = pgTable("user_profile", {
   id: serial("id").primaryKey(),
+  // Clerk user id (string). Nullable so legacy single-user rows can be claimed
+  // by the first signed-in user. New rows always populate this.
+  userId: varchar("user_id", { length: 64 }).unique(),
   units: varchar("units", { length: 5 }).default("lbs"),
   currentProgramId: integer("current_program_id").references(() => programs.id),
   currentPhaseId: integer("current_phase_id").references(() => phases.id),
@@ -87,8 +90,20 @@ export const userProfile = pgTable("user_profile", {
   currentDayNumber: integer("current_day_number").default(1),
 });
 
+// Per-user API keys for BYOK. One row per user; rotates on update.
+// `encryptedKey` is AES-GCM ciphertext, base64-encoded, with the iv prepended.
+export const userApiKeys = pgTable("user_api_keys", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 64 }).unique().notNull(),
+  provider: varchar("provider", { length: 30 }).default("anthropic").notNull(),
+  encryptedKey: text("encrypted_key").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  lastUsedAt: timestamp("last_used_at"),
+});
+
 export const exerciseMaxes = pgTable("exercise_maxes", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 64 }),
   exerciseName: text("exercise_name").notNull(),
   weight: decimal("weight", { precision: 7, scale: 2 }),
   estimated1rm: decimal("estimated_1rm", { precision: 7, scale: 2 }),
@@ -97,6 +112,7 @@ export const exerciseMaxes = pgTable("exercise_maxes", {
 
 export const workoutSessions = pgTable("workout_sessions", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 64 }),
   workoutTemplateId: integer("workout_template_id").references(
     () => workoutTemplates.id
   ),
@@ -132,6 +148,7 @@ export const exerciseLibrary = pgTable("exercise_library", {
 // AI writes here at workout end ("next bench: 230 for 4×4"); UI overlays it on display.
 export const exercisePrescriptions = pgTable("exercise_prescriptions", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 64 }),
   programId: integer("program_id")
     .notNull()
     .references(() => programs.id),

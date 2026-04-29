@@ -1,14 +1,19 @@
 import { getWorkoutHistory, getExerciseMaxes, getTopExercises, getWeeklyInsights } from "@/db/queries";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
 import { ProgressView } from "@/components/progress-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProgressPage() {
+  const { userId } = await auth();
+  if (!userId) redirect("/sign-in");
+
   const [history, maxes, topExercises, weeklyInsights] = await Promise.all([
-    getWorkoutHistory(20),
-    getExerciseMaxes(),
-    getTopExercises(8),
-    getWeeklyInsights(),
+    getWorkoutHistory(userId, 20),
+    getExerciseMaxes(userId),
+    getTopExercises(userId, 8),
+    getWeeklyInsights(userId),
   ]);
 
   return (

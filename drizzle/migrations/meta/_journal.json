@@ -22,6 +22,13 @@
       "when": 1777490183251,
       "tag": "0002_material_stature",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1777496003371,
+      "tag": "0003_graceful_stature",
+      "breakpoints": true
     }
   ]
 }

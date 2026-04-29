@@ -1,19 +1,23 @@
 "use server";
 
 import { switchProgram } from "@/db/queries";
+import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { workoutSessions } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 export async function switchProgramAction(programId: number) {
-  // Mark any active sessions as skipped before switching
+  const { userId } = await auth();
+  if (!userId) throw new Error("Not authenticated");
+
+  // Mark any active sessions as skipped before switching — scoped to this user.
   await db
     .update(workoutSessions)
     .set({ status: "skipped" })
-    .where(eq(workoutSessions.status, "active"));
+    .where(and(eq(workoutSessions.userId, userId), eq(workoutSessions.status, "active")));
 
-  await switchProgram(programId);
+  await switchProgram(userId, programId);
   revalidatePath("/");
   revalidatePath("/programs");
 }

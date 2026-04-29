@@ -2,6 +2,7 @@
 
 export {
   getUserProfile,
+  ensureUserProfile,
   getCurrentWorkout,
   getWeekWorkouts,
   advanceDay,

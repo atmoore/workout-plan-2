@@ -111,8 +111,8 @@ const CACHE = {
 //   1. STATIC_RULES — never changes, longest-lived cache.
 //   2. WORKOUT_CONTEXT — program/exercises/history; stable across a session, invalidates only on log writes (which exclude today via excludeDate filter, so this stays cached through the workout).
 //   3. DAILY_STATE — readiness only; not cached.
-export async function buildSystemMessages(preloaded?: CurrentWorkoutData | null): Promise<ChatSystemMessage[]> {
-  const data = preloaded !== undefined ? preloaded : await getCurrentWorkout();
+export async function buildSystemMessages(userId: string, preloaded?: CurrentWorkoutData | null): Promise<ChatSystemMessage[]> {
+  const data = preloaded !== undefined ? preloaded : await getCurrentWorkout(userId);
   if (!data) {
     return [
       { role: "system", content: "No workout is currently scheduled. Tell the user to select a program first." },
@@ -145,11 +145,11 @@ export async function buildSystemMessages(preloaded?: CurrentWorkoutData | null)
   const [histories, essentials, allBaselines] = await Promise.all([
     Promise.all(
       exercises.map((ex) =>
-        getExerciseHistory(ex.name, 4, today).then((h) => ({ name: ex.name, history: h })),
+        getExerciseHistory(userId, ex.name, 4, today).then((h) => ({ name: ex.name, history: h })),
       ),
     ),
     getEssentialsWorkout(workoutType),
-    getAllExerciseBaselines(40, today),
+    getAllExerciseBaselines(userId, 40, today),
   ]);
 
   const historyLines: string[] = [];
@@ -193,7 +193,13 @@ ${essentialsSection}`;
   const [activeSession] = await db
     .select()
     .from(workoutSessions)
-    .where(and(eq(workoutSessions.status, "active"), eq(workoutSessions.date, today)))
+    .where(
+      and(
+        eq(workoutSessions.userId, userId),
+        eq(workoutSessions.status, "active"),
+        eq(workoutSessions.date, today),
+      ),
+    )
     .limit(1);
   const readiness = activeSession?.readiness ?? null;
 
@@ -205,7 +211,7 @@ ${essentialsSection}`;
 }
 
 // Back-compat shim — call sites that still want a flat string can use this.
-export async function buildSystemPrompt(preloaded?: CurrentWorkoutData | null): Promise<string> {
-  const messages = await buildSystemMessages(preloaded);
+export async function buildSystemPrompt(userId: string, preloaded?: CurrentWorkoutData | null): Promise<string> {
+  const messages = await buildSystemMessages(userId, preloaded);
   return messages.map((m) => m.content).join("\n\n");
 }

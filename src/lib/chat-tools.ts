@@ -14,12 +14,18 @@ import { eq, and, desc, sql } from "drizzle-orm";
 
 // ─── Session management ─────────────────────────────────────────────────────
 
-export async function getOrCreateSession(workoutData: CurrentWorkoutData | null) {
+export async function getOrCreateSession(userId: string, workoutData: CurrentWorkoutData | null) {
   const today = new Date().toISOString().split("T")[0];
   const existing = await db
     .select()
     .from(workoutSessions)
-    .where(and(eq(workoutSessions.status, "active"), eq(workoutSessions.date, today)))
+    .where(
+      and(
+        eq(workoutSessions.userId, userId),
+        eq(workoutSessions.status, "active"),
+        eq(workoutSessions.date, today),
+      ),
+    )
     .limit(1);
   if (existing[0]) return existing[0];
 
@@ -27,9 +33,16 @@ export async function getOrCreateSession(workoutData: CurrentWorkoutData | null)
   await db
     .update(workoutSessions)
     .set({ status: "skipped" })
-    .where(and(eq(workoutSessions.status, "active"), sql`${workoutSessions.date} < ${today}`));
+    .where(
+      and(
+        eq(workoutSessions.userId, userId),
+        eq(workoutSessions.status, "active"),
+        sql`${workoutSessions.date} < ${today}`,
+      ),
+    );
 
   const [session] = await db.insert(workoutSessions).values({
+    userId,
     workoutTemplateId: workoutData?.workout.id || null,
     date: today,
     startedAt: new Date(),
@@ -40,7 +53,7 @@ export async function getOrCreateSession(workoutData: CurrentWorkoutData | null)
 
 // ─── Tool definitions ────────────────────────────────────────────────────────
 
-export function createChatTools(workoutData: CurrentWorkoutData | null) {
+export function createChatTools(userId: string, workoutData: CurrentWorkoutData | null) {
   return {
     logSets: {
       description: "Log one or more sets for an exercise. Call this whenever the user reports what they did.",
@@ -51,7 +64,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         substitutedFor: z.string().optional().describe("If this was a substitution, the original exercise name"),
       }),
       execute: async ({ exerciseName, weight, reps, substitutedFor }: { exerciseName: string; weight: number; reps: number[]; substitutedFor?: string }) => {
-        const session = await getOrCreateSession(workoutData);
+        const session = await getOrCreateSession(userId, workoutData);
         const existing = await db
           .select({ maxSet: sql<number>`coalesce(max(${setLogs.setNumber}), 0)` })
           .from(setLogs)
@@ -68,17 +81,18 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
             substitutedFor: substitutedFor || null,
           }))
         );
-        // Update exercise max
-        const [existingMax] = await db.select().from(exerciseMaxes).where(eq(exerciseMaxes.exerciseName, exerciseName)).limit(1);
+        // Update exercise max — scoped to this user.
+        const [existingMax] = await db
+          .select()
+          .from(exerciseMaxes)
+          .where(and(eq(exerciseMaxes.userId, userId), eq(exerciseMaxes.exerciseName, exerciseName)))
+          .limit(1);
         if (existingMax) {
           if (Number(existingMax.weight) < weight) {
             await db.update(exerciseMaxes).set({ weight: String(weight), updatedAt: new Date() }).where(eq(exerciseMaxes.id, existingMax.id));
           }
         } else {
-          const guard = await db.select({ id: exerciseMaxes.id }).from(exerciseMaxes).where(eq(exerciseMaxes.exerciseName, exerciseName)).limit(1);
-          if (guard.length === 0) {
-            await db.insert(exerciseMaxes).values({ exerciseName, weight: String(weight) });
-          }
+          await db.insert(exerciseMaxes).values({ userId, exerciseName, weight: String(weight) });
         }
         return { logged: true, exerciseName, weight, sets: reps.map((r: number, idx: number) => ({ set: idx + 1, reps: r })) };
       },
@@ -121,14 +135,14 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         notes: z.string().optional().describe("Any summary notes"),
       }),
       execute: async ({ notes }: { notes?: string }) => {
-        const session = await getActiveSession();
+        const session = await getActiveSession(userId);
         if (!session) return { completed: false, error: "No active session" };
         const startedAt = session.startedAt ? new Date(session.startedAt) : new Date();
         const duration = Math.round((Date.now() - startedAt.getTime()) / 60000);
         await db.update(workoutSessions).set({
           status: "completed", completedAt: new Date(), durationMinutes: duration, notes: notes || null,
         }).where(eq(workoutSessions.id, session.id));
-        await advanceDay();
+        await advanceDay(userId);
         const sets = await db.select().from(setLogs).where(eq(setLogs.sessionId, session.id));
         const exercises = new Set(sets.map((s) => s.exerciseName));
         return { completed: true, duration, totalSets: sets.length, exercisesLogged: exercises.size };
@@ -186,7 +200,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
       }),
       execute: async ({ exerciseName, limit }: { exerciseName: string; limit?: number }) => {
         const cap = Math.min(Math.max(limit ?? 8, 1), 30);
-        const history = await getExerciseHistory(exerciseName, cap);
+        const history = await getExerciseHistory(userId, exerciseName, cap);
         if (history.length === 0) {
           return { exerciseName, sessions: [], message: "No history logged for this exercise." };
         }
@@ -207,7 +221,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         note: z.string().optional().describe("Brief note (e.g., 'slept 4 hours', 'pre-workout hit')"),
       }),
       execute: async ({ readiness, note }: { readiness: "low" | "normal" | "high"; note?: string }) => {
-        const session = await getOrCreateSession(workoutData);
+        const session = await getOrCreateSession(userId, workoutData);
         const newNotes = note
           ? session.notes
             ? `${session.notes}\nReadiness: ${readiness} — ${note}`
@@ -246,7 +260,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         if (!workoutData?.program) {
           return { success: false, error: "No active program — cannot write prescription." };
         }
-        const session = await getActiveSession();
+        const session = await getActiveSession(userId);
 
         // Deactivate any existing prescription for the same target (program/week/day/exercise).
         // We only support one active override at a time per slot.
@@ -255,6 +269,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
           .set({ active: false })
           .where(
             and(
+              eq(exercisePrescriptions.userId, userId),
               eq(exercisePrescriptions.programId, workoutData.program.id),
               eq(exercisePrescriptions.weekNumber, args.weekNumber),
               eq(exercisePrescriptions.dayNumber, args.dayNumber),
@@ -266,6 +281,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         const [row] = await db
           .insert(exercisePrescriptions)
           .values({
+            userId,
             programId: workoutData.program.id,
             weekNumber: args.weekNumber,
             dayNumber: args.dayNumber,
@@ -311,6 +327,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
           .set({ active: false })
           .where(
             and(
+              eq(exercisePrescriptions.userId, userId),
               eq(exercisePrescriptions.programId, workoutData.program.id),
               eq(exercisePrescriptions.weekNumber, weekNumber),
               eq(exercisePrescriptions.dayNumber, dayNumber),
@@ -335,7 +352,7 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         newReps: z.array(z.number()).optional().describe("New reps if editing"),
       }),
       execute: async ({ exerciseName, action, newWeight, newReps }: { exerciseName: string; action: "edit" | "delete"; newWeight?: number; newReps?: number[] }) => {
-        const session = await getActiveSession();
+        const session = await getActiveSession(userId);
         if (!session) return { success: false, error: "No active session" };
 
         const allSets = await db
