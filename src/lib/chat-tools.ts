@@ -5,7 +5,9 @@ import {
   workoutSessions,
   exerciseMaxes,
   exercisePrescriptions,
+  exerciseLibrary,
 } from "@/db/schema";
+import { ilike, or } from "drizzle-orm";
 import { getActiveSession, type CurrentWorkoutData } from "@/db/queries";
 import { advanceDay, getExerciseHistory } from "@/db/queries";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -130,6 +132,49 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         const sets = await db.select().from(setLogs).where(eq(setLogs.sessionId, session.id));
         const exercises = new Set(sets.map((s) => s.exerciseName));
         return { completed: true, duration, totalSets: sets.length, exercisesLogged: exercises.size };
+      },
+    },
+
+    findExerciseInfo: {
+      description: "Look up reference info for any exercise: equipment, primary/secondary muscle groups, form cues, and category. Backed by an 873-exercise library. Call when the user asks 'how do I do X', 'what muscles does X work', 'what equipment for X', or when you need to suggest substitutions and want a clean equipment-matched alternative.",
+      inputSchema: z.object({
+        query: z.string().describe("Exercise name or partial match (e.g. 'rdl', 'romanian deadlift', 'lat pulldown')"),
+        limit: z.number().int().optional().describe("Max results, default 3"),
+      }),
+      execute: async ({ query, limit }: { query: string; limit?: number }) => {
+        const cap = Math.min(Math.max(limit ?? 3, 1), 8);
+        const q = `%${query.trim()}%`;
+        // Word-level fuzzy: match the query as a substring against the exercise name.
+        const rows = await db
+          .select({
+            name: exerciseLibrary.name,
+            equipment: exerciseLibrary.equipment,
+            level: exerciseLibrary.level,
+            mechanic: exerciseLibrary.mechanic,
+            category: exerciseLibrary.category,
+            primaryMuscles: exerciseLibrary.primaryMuscles,
+            secondaryMuscles: exerciseLibrary.secondaryMuscles,
+            instructions: exerciseLibrary.instructions,
+          })
+          .from(exerciseLibrary)
+          .where(or(ilike(exerciseLibrary.name, q), ilike(exerciseLibrary.externalId, q)))
+          .limit(cap);
+        if (rows.length === 0) {
+          return { query, matches: [], message: "No exercises matched that query in the library." };
+        }
+        return {
+          query,
+          matches: rows.map((r) => ({
+            name: r.name,
+            equipment: r.equipment,
+            level: r.level,
+            mechanic: r.mechanic,
+            category: r.category,
+            primaryMuscles: r.primaryMuscles ?? [],
+            secondaryMuscles: r.secondaryMuscles ?? [],
+            instructions: r.instructions ?? [],
+          })),
+        };
       },
     },
 

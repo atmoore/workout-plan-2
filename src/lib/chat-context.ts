@@ -58,6 +58,10 @@ HISTORY LOOKUPS
 - For deeper dives ("how's my bench been over 3 months?", "what was my best squat?", "have I done leg curls before?"), call lookupExerciseHistory rather than guessing.
 - If a user mentions an exercise that doesn't appear in either history section, it's truly new — pick a sensible starting weight or ask.
 
+EXERCISE REFERENCE
+- For form cues, equipment, or muscle targeting questions ("how do I do X", "what muscles does X work", "good substitution for X if my gym only has dumbbells"), call findExerciseInfo. It searches an 873-exercise library and returns equipment, primary/secondary muscles, and step-by-step instructions.
+- Prefer findExerciseInfo over guessing on form cues — the library is authoritative.
+
 DAY-OF READINESS (call setReadiness once early in the session)
 - If the user says "I'm beat", "tired", "exhausted", "didn't sleep", "feeling off" → call setReadiness with "low". Then propose: cut a TERTIARY, drop top-set weight 5-10%, lower target RPE by 1.
 - If the user says "feeling great", "fired up", "got pre-workout", "in the zone" → call setReadiness with "high". Propose: add an AMRAP to the last working set of the primary lift, or push 5 lbs over last session.

@@ -110,6 +110,24 @@ export const workoutSessions = pgTable("workout_sessions", {
   notes: text("notes"),
 });
 
+// Reference library of ~870 exercises (yuhonas/free-exercise-db).
+// Used by the assistant to look up form cues, equipment, and muscle targets
+// for any exercise the user mentions — including ones not in any program.
+export const exerciseLibrary = pgTable("exercise_library", {
+  id: serial("id").primaryKey(),
+  externalId: varchar("external_id", { length: 100 }).unique().notNull(),
+  name: text("name").notNull(),
+  force: varchar("force", { length: 20 }),
+  level: varchar("level", { length: 20 }),
+  mechanic: varchar("mechanic", { length: 20 }),
+  equipment: varchar("equipment", { length: 30 }),
+  category: varchar("category", { length: 30 }),
+  primaryMuscles: jsonb("primary_muscles").$type<string[]>().default([]),
+  secondaryMuscles: jsonb("secondary_muscles").$type<string[]>().default([]),
+  instructions: jsonb("instructions").$type<string[]>().default([]),
+  images: jsonb("images").$type<string[]>().default([]),
+});
+
 // Per-(week, day, exercise) overrides on top of the seeded template.
 // AI writes here at workout end ("next bench: 230 for 4×4"); UI overlays it on display.
 export const exercisePrescriptions = pgTable("exercise_prescriptions", {

@@ -15,6 +15,13 @@
       "when": 1777480009065,
       "tag": "0001_perpetual_mindworm",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1777490183251,
+      "tag": "0002_material_stature",
+      "breakpoints": true
     }
   ]
 }
