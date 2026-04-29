@@ -11,6 +11,12 @@ interface Exercise {
   workingSets: number | null;
   reps: string | null;
   rpe: string | null;
+  prescription: {
+    id: number;
+    prescribedWeight: number | null;
+    source: string;
+    reason: string | null;
+  } | null;
 }
 
 interface Workout {

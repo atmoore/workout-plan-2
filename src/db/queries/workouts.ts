@@ -7,8 +7,10 @@ import {
   workoutTemplates,
   exerciseTemplates,
   substitutions,
+  exercisePrescriptions,
+  exerciseMaxes,
 } from "../schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -20,13 +22,30 @@ export type WorkoutTemplate = typeof workoutTemplates.$inferSelect;
 export type ExerciseTemplate = typeof exerciseTemplates.$inferSelect;
 export type Substitution = typeof substitutions.$inferSelect;
 
+export type Prescription = {
+  id: number;
+  prescribedWeight: number | null;
+  prescribedReps: string | null;
+  prescribedSets: number | null;
+  prescribedRpe: string | null;
+  source: string;
+  reason: string | null;
+};
+
+export type ExerciseWithOverrides = ExerciseTemplate & {
+  substitutions: Substitution[];
+  prescription: Prescription | null;
+  // Derived from exercise_maxes when no prescription exists. Coaching hint, not a hard target.
+  suggestedWeight: number | null;
+};
+
 export type CurrentWorkoutData = {
   profile: UserProfile;
   program: Program;
   phase: Phase;
   week: Week;
   workout: WorkoutTemplate;
-  exercises: Array<ExerciseTemplate & { substitutions: Substitution[] }>;
+  exercises: ExerciseWithOverrides[];
   totalDaysInWeek: number;
 };
 
@@ -76,10 +95,54 @@ export async function getCurrentWorkout(): Promise<CurrentWorkoutData | null> {
     if (!subsByExercise.has(sub.exerciseTemplateId)) subsByExercise.set(sub.exerciseTemplateId, []);
     subsByExercise.get(sub.exerciseTemplateId)!.push(sub);
   }
-  const exercisesWithSubs = exerciseRows.map(exercise => ({
-    ...exercise,
-    substitutions: subsByExercise.get(exercise.id) || [],
-  }));
+
+  // Active prescriptions for this (program, week, day).
+  const prescriptionRows = await db
+    .select()
+    .from(exercisePrescriptions)
+    .where(
+      and(
+        eq(exercisePrescriptions.programId, profile.currentProgramId!),
+        eq(exercisePrescriptions.weekNumber, currentWeekNumber),
+        eq(exercisePrescriptions.dayNumber, currentDayNumber),
+        eq(exercisePrescriptions.active, true),
+      ),
+    );
+  // Lowercase index — exercise names sometimes vary in casing across templates.
+  const prescriptionsByName = new Map<string, typeof prescriptionRows[number]>();
+  for (const p of prescriptionRows) {
+    prescriptionsByName.set(p.exerciseName.toLowerCase(), p);
+  }
+
+  // Pull exercise maxes once so we can suggest weights when no prescription exists.
+  const allMaxes = await db.select().from(exerciseMaxes);
+  const maxesByName = new Map<string, number>();
+  for (const m of allMaxes) {
+    if (m.weight !== null) maxesByName.set(m.exerciseName.toLowerCase(), Number(m.weight));
+  }
+
+  const exercisesWithSubs: ExerciseWithOverrides[] = exerciseRows.map(exercise => {
+    const presc = prescriptionsByName.get(exercise.name.toLowerCase()) ?? null;
+    const max = maxesByName.get(exercise.name.toLowerCase()) ?? null;
+    return {
+      ...exercise,
+      substitutions: subsByExercise.get(exercise.id) || [],
+      prescription: presc
+        ? {
+            id: presc.id,
+            prescribedWeight: presc.prescribedWeight !== null ? Number(presc.prescribedWeight) : null,
+            prescribedReps: presc.prescribedReps,
+            prescribedSets: presc.prescribedSets,
+            prescribedRpe: presc.prescribedRpe,
+            source: presc.source ?? "ai",
+            reason: presc.reason,
+          }
+        : null,
+      // If the user has lifted this before, that becomes the day's anchor weight.
+      // The AI is the one that adjusts up/down based on history + readiness.
+      suggestedWeight: presc ? null : max,
+    };
+  });
 
   const programRows = await db.select().from(programs).where(eq(programs.id, profile.currentProgramId!));
   const program = programRows[0];
@@ -118,6 +181,22 @@ export async function getWeekWorkouts() {
     .where(eq(workoutTemplates.weekId, currentWeek.id))
     .orderBy(workoutTemplates.dayNumber);
 
+  // Active prescriptions for this whole week — lets the Today tab badge upcoming days.
+  const weekPrescriptions = await db
+    .select()
+    .from(exercisePrescriptions)
+    .where(
+      and(
+        eq(exercisePrescriptions.programId, profile.currentProgramId),
+        eq(exercisePrescriptions.weekNumber, currentWeek.weekNumber),
+        eq(exercisePrescriptions.active, true),
+      ),
+    );
+  const prescByDayAndName = new Map<string, typeof weekPrescriptions[number]>();
+  for (const p of weekPrescriptions) {
+    prescByDayAndName.set(`${p.dayNumber}::${p.exerciseName.toLowerCase()}`, p);
+  }
+
   const workoutsWithExercises = await Promise.all(
     workoutRows.map(async (workout) => {
       const exercisesRaw = await db
@@ -125,7 +204,24 @@ export async function getWeekWorkouts() {
         .from(exerciseTemplates)
         .where(eq(exerciseTemplates.workoutTemplateId, workout.id))
         .orderBy(exerciseTemplates.order);
-      return { ...workout, exercises: exercisesRaw };
+      const exercises = exercisesRaw.map(e => {
+        const p = prescByDayAndName.get(`${workout.dayNumber}::${e.name.toLowerCase()}`) ?? null;
+        return {
+          ...e,
+          prescription: p
+            ? {
+                id: p.id,
+                prescribedWeight: p.prescribedWeight !== null ? Number(p.prescribedWeight) : null,
+                prescribedReps: p.prescribedReps,
+                prescribedSets: p.prescribedSets,
+                prescribedRpe: p.prescribedRpe,
+                source: p.source ?? "ai",
+                reason: p.reason,
+              }
+            : null,
+        };
+      });
+      return { ...workout, exercises };
     })
   );
 

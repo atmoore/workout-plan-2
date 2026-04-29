@@ -105,7 +105,32 @@ export const workoutSessions = pgTable("workout_sessions", {
   completedAt: timestamp("completed_at"),
   durationMinutes: integer("duration_minutes"),
   status: varchar("status", { length: 20 }).default("active"),
+  // "low" | "normal" | "high" — set at session start to autoregulate the day's prescription.
+  readiness: varchar("readiness", { length: 10 }),
   notes: text("notes"),
+});
+
+// Per-(week, day, exercise) overrides on top of the seeded template.
+// AI writes here at workout end ("next bench: 230 for 4×4"); UI overlays it on display.
+export const exercisePrescriptions = pgTable("exercise_prescriptions", {
+  id: serial("id").primaryKey(),
+  programId: integer("program_id")
+    .notNull()
+    .references(() => programs.id),
+  weekNumber: integer("week_number").notNull(),
+  dayNumber: integer("day_number").notNull(),
+  exerciseName: text("exercise_name").notNull(),
+  prescribedWeight: decimal("prescribed_weight", { precision: 7, scale: 2 }),
+  prescribedReps: varchar("prescribed_reps", { length: 30 }),
+  prescribedSets: integer("prescribed_sets"),
+  prescribedRpe: varchar("prescribed_rpe", { length: 20 }),
+  source: varchar("source", { length: 20 }).default("ai"),
+  reason: text("reason"),
+  createdFromSessionId: integer("created_from_session_id").references(
+    () => workoutSessions.id
+  ),
+  createdAt: timestamp("created_at").defaultNow(),
+  active: boolean("active").default(true),
 });
 
 export const setLogs = pgTable("set_logs", {
@@ -208,3 +233,17 @@ export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({
     references: [workoutSessions.id],
   }),
 }));
+
+export const exercisePrescriptionsRelations = relations(
+  exercisePrescriptions,
+  ({ one }) => ({
+    program: one(programs, {
+      fields: [exercisePrescriptions.programId],
+      references: [programs.id],
+    }),
+    createdFromSession: one(workoutSessions, {
+      fields: [exercisePrescriptions.createdFromSessionId],
+      references: [workoutSessions.id],
+    }),
+  })
+);

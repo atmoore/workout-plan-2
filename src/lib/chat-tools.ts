@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { db } from "@/db";
-import { setLogs, workoutSessions, exerciseMaxes } from "@/db/schema";
+import {
+  setLogs,
+  workoutSessions,
+  exerciseMaxes,
+  exercisePrescriptions,
+} from "@/db/schema";
 import { getActiveSession, type CurrentWorkoutData } from "@/db/queries";
 import { advanceDay } from "@/db/queries";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -125,6 +130,132 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         const sets = await db.select().from(setLogs).where(eq(setLogs.sessionId, session.id));
         const exercises = new Set(sets.map((s) => s.exerciseName));
         return { completed: true, duration, totalSets: sets.length, exercisesLogged: exercises.size };
+      },
+    },
+
+    setReadiness: {
+      description: "Record how the user is feeling today (low/normal/high). Call when they say things like 'I'm beat', 'feeling great', 'tired', 'fired up', 'meh', etc. — at the start of the workout. This shapes how aggressive the rest of the session should be.",
+      inputSchema: z.object({
+        readiness: z.enum(["low", "normal", "high"]).describe("low = cut volume / drop weight; normal = run as prescribed; high = push the top set"),
+        note: z.string().optional().describe("Brief note (e.g., 'slept 4 hours', 'pre-workout hit')"),
+      }),
+      execute: async ({ readiness, note }: { readiness: "low" | "normal" | "high"; note?: string }) => {
+        const session = await getOrCreateSession(workoutData);
+        const newNotes = note
+          ? session.notes
+            ? `${session.notes}\nReadiness: ${readiness} — ${note}`
+            : `Readiness: ${readiness} — ${note}`
+          : session.notes;
+        await db
+          .update(workoutSessions)
+          .set({ readiness, notes: newNotes })
+          .where(eq(workoutSessions.id, session.id));
+        return { saved: true, readiness };
+      },
+    },
+
+    setNextPrescription: {
+      description: "Write a target for a specific exercise on a future day. Call this at the end of a workout to autoregulate the next session, OR mid-conversation when the user asks to bump/cut a future weight ('drop next week's bench by 5'). The prescription overlays the seeded program template for that (week, day, exercise).",
+      inputSchema: z.object({
+        exerciseName: z.string().describe("Full exercise name as written in the program"),
+        weekNumber: z.number().int().describe("Target week number within the current phase"),
+        dayNumber: z.number().int().describe("Target day number within that week"),
+        prescribedWeight: z.number().optional().describe("Target weight (lbs)"),
+        prescribedReps: z.string().optional().describe("Target rep range, e.g. '5' or '4-6'"),
+        prescribedSets: z.number().int().optional().describe("Target working set count"),
+        prescribedRpe: z.string().optional().describe("Target RPE, e.g. '8' or '7-9'"),
+        reason: z.string().describe("One-line rationale shown to the user, e.g. 'Last bench was RPE 9 with reps in reserve — bumping 5 lbs'"),
+      }),
+      execute: async (args: {
+        exerciseName: string;
+        weekNumber: number;
+        dayNumber: number;
+        prescribedWeight?: number;
+        prescribedReps?: string;
+        prescribedSets?: number;
+        prescribedRpe?: string;
+        reason: string;
+      }) => {
+        if (!workoutData?.program) {
+          return { success: false, error: "No active program — cannot write prescription." };
+        }
+        const session = await getActiveSession();
+
+        // Deactivate any existing prescription for the same target (program/week/day/exercise).
+        // We only support one active override at a time per slot.
+        await db
+          .update(exercisePrescriptions)
+          .set({ active: false })
+          .where(
+            and(
+              eq(exercisePrescriptions.programId, workoutData.program.id),
+              eq(exercisePrescriptions.weekNumber, args.weekNumber),
+              eq(exercisePrescriptions.dayNumber, args.dayNumber),
+              eq(exercisePrescriptions.exerciseName, args.exerciseName),
+              eq(exercisePrescriptions.active, true),
+            ),
+          );
+
+        const [row] = await db
+          .insert(exercisePrescriptions)
+          .values({
+            programId: workoutData.program.id,
+            weekNumber: args.weekNumber,
+            dayNumber: args.dayNumber,
+            exerciseName: args.exerciseName,
+            prescribedWeight: args.prescribedWeight !== undefined ? String(args.prescribedWeight) : null,
+            prescribedReps: args.prescribedReps ?? null,
+            prescribedSets: args.prescribedSets ?? null,
+            prescribedRpe: args.prescribedRpe ?? null,
+            reason: args.reason,
+            source: "ai",
+            createdFromSessionId: session?.id ?? null,
+            active: true,
+          })
+          .returning();
+        return {
+          success: true,
+          id: row.id,
+          exerciseName: args.exerciseName,
+          weekNumber: args.weekNumber,
+          dayNumber: args.dayNumber,
+          prescribedWeight: args.prescribedWeight ?? null,
+          prescribedReps: args.prescribedReps ?? null,
+          prescribedSets: args.prescribedSets ?? null,
+          prescribedRpe: args.prescribedRpe ?? null,
+          reason: args.reason,
+        };
+      },
+    },
+
+    revertPrescription: {
+      description: "Undo a future-session adjustment, falling back to the seeded program template. Call when the user says 'undo that change', 'revert next week's bench', 'go back to the original'.",
+      inputSchema: z.object({
+        exerciseName: z.string(),
+        weekNumber: z.number().int(),
+        dayNumber: z.number().int(),
+      }),
+      execute: async ({ exerciseName, weekNumber, dayNumber }: { exerciseName: string; weekNumber: number; dayNumber: number }) => {
+        if (!workoutData?.program) {
+          return { success: false, error: "No active program." };
+        }
+        const updated = await db
+          .update(exercisePrescriptions)
+          .set({ active: false })
+          .where(
+            and(
+              eq(exercisePrescriptions.programId, workoutData.program.id),
+              eq(exercisePrescriptions.weekNumber, weekNumber),
+              eq(exercisePrescriptions.dayNumber, dayNumber),
+              eq(exercisePrescriptions.exerciseName, exerciseName),
+              eq(exercisePrescriptions.active, true),
+            ),
+          )
+          .returning();
+        if (updated.length === 0) {
+          return { success: false, error: `No active override for ${exerciseName} on week ${weekNumber} day ${dayNumber}.` };
+        }
+        return { success: true, exerciseName, weekNumber, dayNumber };
       },
     },
 

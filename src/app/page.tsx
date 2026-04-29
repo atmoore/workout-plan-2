@@ -36,9 +36,17 @@ export default async function Home() {
         type: w.type,
         exercises: w.exercises.map(e => ({
           name: e.name,
-          workingSets: e.workingSets,
-          reps: e.reps,
-          rpe: e.rpe,
+          workingSets: e.prescription?.prescribedSets ?? e.workingSets,
+          reps: e.prescription?.prescribedReps ?? e.reps,
+          rpe: e.prescription?.prescribedRpe ?? e.rpe,
+          prescription: e.prescription
+            ? {
+                id: e.prescription.id,
+                prescribedWeight: e.prescription.prescribedWeight,
+                source: e.prescription.source,
+                reason: e.prescription.reason,
+              }
+            : null,
         })),
       }))}
       currentDayNumber={currentDayNumber}
