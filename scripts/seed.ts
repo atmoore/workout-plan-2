@@ -3,6 +3,7 @@ dotenv.config({ path: ".env.local" });
 
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
+import { eq } from "drizzle-orm";
 import * as schema from "../src/db/schema";
 import fs from "fs";
 import path from "path";
@@ -86,7 +87,7 @@ async function seed() {
     const existing = await db
       .select()
       .from(schema.programs)
-      .where(require("drizzle-orm").eq(schema.programs.slug, data.slug))
+      .where(eq(schema.programs.slug, data.slug))
       .limit(1);
     if (existing.length > 0) {
       console.log(`  → Skipped (already exists, id=${existing[0].id})`);
