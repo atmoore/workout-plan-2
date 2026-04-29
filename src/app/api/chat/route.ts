@@ -1,5 +1,5 @@
 import { convertToModelMessages, streamText, UIMessage } from "ai";
-import { buildSystemPrompt } from "@/lib/chat-context";
+import { buildSystemMessages } from "@/lib/chat-context";
 import { db } from "@/db";
 import { chatMessages } from "@/db/schema";
 import { getCurrentWorkout } from "@/db/queries";
@@ -10,11 +10,11 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const { messages }: { messages: UIMessage[] } = await req.json();
 
-  let systemPrompt: string;
+  let systemMessages: Awaited<ReturnType<typeof buildSystemMessages>>;
   let workoutData: Awaited<ReturnType<typeof getCurrentWorkout>>;
   try {
     workoutData = await getCurrentWorkout();
-    systemPrompt = await buildSystemPrompt(workoutData);
+    systemMessages = await buildSystemMessages(workoutData);
   } catch (e) {
     console.error("Chat setup failed:", e);
     return Response.json({ error: "Failed to load workout data" }, { status: 500 });
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: "anthropic/claude-sonnet-4.6",
-    system: systemPrompt,
+    system: systemMessages,
     messages: await convertToModelMessages(messages),
     onFinish: async ({ text }) => {
       if (text) {

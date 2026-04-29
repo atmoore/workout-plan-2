@@ -76,7 +76,11 @@ export async function getWeeklyInsights() {
 // Compact one-line-per-exercise summary for every lift the user has ever logged.
 // Used so the chat assistant has weight context for any exercise the user mentions —
 // not just today's prescribed list. Bounded by `limit` (most-recently-touched first).
-export async function getAllExerciseBaselines(limit: number = 40) {
+// `excludeDate` filters out an in-progress day so prompt-caching stays valid through the workout.
+export async function getAllExerciseBaselines(limit: number = 40, excludeDate?: string) {
+  const whereClause = excludeDate
+    ? sql`${setLogs.exerciseName} IS NOT NULL AND ${workoutSessions.date} < ${excludeDate}`
+    : sql`${setLogs.exerciseName} IS NOT NULL`;
   const rows = await db
     .select({
       date: workoutSessions.date,
@@ -88,7 +92,7 @@ export async function getAllExerciseBaselines(limit: number = 40) {
     })
     .from(setLogs)
     .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
-    .where(sql`${setLogs.exerciseName} IS NOT NULL`)
+    .where(whereClause)
     .orderBy(desc(workoutSessions.date), desc(setLogs.sessionId), setLogs.setNumber);
 
   // Group by exercise. First entry per exercise is the most-recent session.
@@ -142,7 +146,10 @@ export async function getAllExerciseBaselines(limit: number = 40) {
     }));
 }
 
-export async function getExerciseHistory(exerciseName: string, limit: number = 4) {
+export async function getExerciseHistory(exerciseName: string, limit: number = 4, excludeDate?: string) {
+  const whereClause = excludeDate
+    ? and(eq(setLogs.exerciseName, exerciseName), sql`${workoutSessions.date} < ${excludeDate}`)
+    : eq(setLogs.exerciseName, exerciseName);
   const logs = await db
     .select({
       date: workoutSessions.date,
@@ -153,7 +160,7 @@ export async function getExerciseHistory(exerciseName: string, limit: number = 4
     })
     .from(setLogs)
     .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
-    .where(eq(setLogs.exerciseName, exerciseName))
+    .where(whereClause)
     .orderBy(desc(workoutSessions.date), setLogs.setNumber);
 
   const sessions = new Map<number, { date: string; sets: Array<{ weight: string | null; reps: number | null }> }>();
