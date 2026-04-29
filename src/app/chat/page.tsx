@@ -4,9 +4,11 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Volume2, VolumeX } from "lucide-react";
 import { ChatMessage } from "@/components/chat-message";
 import { ChatInput } from "@/components/chat-input";
 import { WorkoutHeader } from "@/components/workout-header";
+import { cancelSpeech, isMuted, setMuted, speak } from "@/lib/speak";
 
 export default function ChatPage() {
   const { messages, sendMessage, status } = useChat({
@@ -15,8 +17,14 @@ export default function ChatPage() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const initRef = useRef(false);
+  const spokenIdsRef = useRef(new Set<string>());
   const [workoutName, setWorkoutName] = useState("Workout");
   const [workoutEnded, setWorkoutEnded] = useState(false);
+  const [muted, setMutedState] = useState(false);
+
+  useEffect(() => {
+    setMutedState(isMuted());
+  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "instant" });
@@ -38,6 +46,25 @@ export default function ChatPage() {
       }
     }
   }, [messages]);
+
+  // Speak each completed assistant reply once.
+  const isStreaming = status === "streaming" || status === "submitted";
+  useEffect(() => {
+    if (muted) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (isStreaming) return;
+    if (spokenIdsRef.current.has(last.id)) return;
+    const text = last.parts
+      .filter((p) => p.type === "text")
+      .map((p) => (p.type === "text" ? p.text : ""))
+      .join(" ")
+      .trim();
+    if (text) {
+      spokenIdsRef.current.add(last.id);
+      speak(text);
+    }
+  }, [messages, isStreaming, muted]);
 
   // Fetch workout name and auto-send greeting on mount
   useEffect(() => {
@@ -64,11 +91,30 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isStreaming = status === "streaming" || status === "submitted";
+  function toggleMute() {
+    const next = !muted;
+    setMutedState(next);
+    setMuted(next);
+    if (next) cancelSpeech();
+  }
 
   return (
     <div className="flex h-[100dvh] flex-col">
       <WorkoutHeader workoutName={workoutName} />
+      <div className="flex items-center justify-end border-b border-zinc-900 px-4 py-1.5">
+        <button
+          onClick={toggleMute}
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 active:bg-zinc-800"
+          aria-label={muted ? "Unmute spoken replies" : "Mute spoken replies"}
+        >
+          {muted ? (
+            <VolumeX className="h-4 w-4" />
+          ) : (
+            <Volume2 className="h-4 w-4" />
+          )}
+          <span>{muted ? "Muted" : "Speaking"}</span>
+        </button>
+      </div>
       <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 space-y-3">
         {messages
           .filter((m) => m.role !== "system")
