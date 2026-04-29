@@ -77,8 +77,12 @@ export default function ChatPage() {
           ))}
         {isStreaming && messages[messages.length - 1]?.role !== "assistant" && (
           <div className="flex justify-start">
-            <div className="rounded-2xl bg-zinc-800 px-4 py-2.5 text-sm text-zinc-400">
-              ...
+            <div className="rounded-2xl bg-zinc-800 px-4 py-3 text-sm text-zinc-400">
+              <span className="inline-flex gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-500 animate-[pulse_1.4s_ease-in-out_infinite]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-500 animate-[pulse_1.4s_ease-in-out_0.2s_infinite]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-500 animate-[pulse_1.4s_ease-in-out_0.4s_infinite]" />
+              </span>
             </div>
           </div>
         )}
@@ -86,10 +90,10 @@ export default function ChatPage() {
 
       {/* Post-workout: show "Back to Today" instead of input */}
       {workoutEnded ? (
-        <div className="border-t border-zinc-800 bg-zinc-950 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+        <div className="border-t border-green-900/40 bg-gradient-to-t from-green-950/20 to-zinc-950 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
           <Link
             href="/"
-            className="block w-full rounded-xl bg-green-600 px-4 py-3.5 text-center text-base font-semibold text-white active:bg-green-700 active:scale-[0.98]"
+            className="block w-full rounded-xl bg-green-600 px-4 py-3.5 text-center text-base font-semibold text-white active:bg-green-700 active:scale-[0.98] transition-transform"
           >
             Back to Today
           </Link>
