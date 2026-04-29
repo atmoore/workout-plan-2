@@ -7,7 +7,7 @@ import {
   exercisePrescriptions,
 } from "@/db/schema";
 import { getActiveSession, type CurrentWorkoutData } from "@/db/queries";
-import { advanceDay } from "@/db/queries";
+import { advanceDay, getExerciseHistory } from "@/db/queries";
 import { eq, and, desc, sql } from "drizzle-orm";
 
 // ─── Session management ─────────────────────────────────────────────────────
@@ -130,6 +130,28 @@ export function createChatTools(workoutData: CurrentWorkoutData | null) {
         const sets = await db.select().from(setLogs).where(eq(setLogs.sessionId, session.id));
         const exercises = new Set(sets.map((s) => s.exerciseName));
         return { completed: true, duration, totalSets: sets.length, exercisesLogged: exercises.size };
+      },
+    },
+
+    lookupExerciseHistory: {
+      description: "Pull deeper history (more than 4 sessions) for a specific exercise. Call when the user asks 'how have I been progressing on X', 'what's my best on X', 'when did I last do X', or whenever the compact baseline in the prompt isn't enough detail to answer.",
+      inputSchema: z.object({
+        exerciseName: z.string().describe("Exercise name (match the names from the prompt's history sections)"),
+        limit: z.number().int().optional().describe("How many recent sessions to return (default 8, max 30)"),
+      }),
+      execute: async ({ exerciseName, limit }: { exerciseName: string; limit?: number }) => {
+        const cap = Math.min(Math.max(limit ?? 8, 1), 30);
+        const history = await getExerciseHistory(exerciseName, cap);
+        if (history.length === 0) {
+          return { exerciseName, sessions: [], message: "No history logged for this exercise." };
+        }
+        return {
+          exerciseName,
+          sessions: history.map(h => ({
+            date: h.date,
+            sets: h.sets.map(s => ({ weight: Number(s.weight) || 0, reps: s.reps ?? 0 })),
+          })),
+        };
       },
     },
 

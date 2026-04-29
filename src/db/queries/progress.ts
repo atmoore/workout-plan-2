@@ -73,6 +73,75 @@ export async function getWeeklyInsights() {
   };
 }
 
+// Compact one-line-per-exercise summary for every lift the user has ever logged.
+// Used so the chat assistant has weight context for any exercise the user mentions —
+// not just today's prescribed list. Bounded by `limit` (most-recently-touched first).
+export async function getAllExerciseBaselines(limit: number = 40) {
+  const rows = await db
+    .select({
+      date: workoutSessions.date,
+      sessionId: setLogs.sessionId,
+      exerciseName: setLogs.exerciseName,
+      weight: setLogs.weight,
+      reps: setLogs.reps,
+      setNumber: setLogs.setNumber,
+    })
+    .from(setLogs)
+    .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
+    .where(sql`${setLogs.exerciseName} IS NOT NULL`)
+    .orderBy(desc(workoutSessions.date), desc(setLogs.sessionId), setLogs.setNumber);
+
+  // Group by exercise. First entry per exercise is the most-recent session.
+  const grouped = new Map<
+    string,
+    {
+      lastDate: string;
+      lastSessionId: number;
+      lastSets: Array<{ weight: string | null; reps: number | null }>;
+      sessionCount: number;
+      bestWeight: number;
+    }
+  >();
+  const sessionsSeenByEx = new Map<string, Set<number>>();
+
+  for (const r of rows) {
+    if (!r.exerciseName) continue;
+    const existing = grouped.get(r.exerciseName);
+    const w = Number(r.weight) || 0;
+    if (!existing) {
+      grouped.set(r.exerciseName, {
+        lastDate: r.date ?? "",
+        lastSessionId: r.sessionId,
+        lastSets: [{ weight: r.weight, reps: r.reps }],
+        sessionCount: 1,
+        bestWeight: w,
+      });
+      sessionsSeenByEx.set(r.exerciseName, new Set([r.sessionId]));
+    } else {
+      if (r.sessionId === existing.lastSessionId) {
+        existing.lastSets.push({ weight: r.weight, reps: r.reps });
+      }
+      const seen = sessionsSeenByEx.get(r.exerciseName)!;
+      if (!seen.has(r.sessionId)) {
+        seen.add(r.sessionId);
+        existing.sessionCount += 1;
+      }
+      if (w > existing.bestWeight) existing.bestWeight = w;
+    }
+  }
+
+  return Array.from(grouped.entries())
+    .sort((a, b) => (b[1].lastDate || "").localeCompare(a[1].lastDate || ""))
+    .slice(0, limit)
+    .map(([exerciseName, info]) => ({
+      exerciseName,
+      lastDate: info.lastDate,
+      lastSets: info.lastSets,
+      sessionCount: info.sessionCount,
+      bestWeight: info.bestWeight,
+    }));
+}
+
 export async function getExerciseHistory(exerciseName: string, limit: number = 4) {
   const logs = await db
     .select({

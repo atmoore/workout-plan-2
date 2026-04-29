@@ -1,4 +1,4 @@
-import { getCurrentWorkout, getExerciseHistory, getEssentialsWorkout, type CurrentWorkoutData } from "@/db/queries";
+import { getCurrentWorkout, getExerciseHistory, getEssentialsWorkout, getAllExerciseBaselines, type CurrentWorkoutData } from "@/db/queries";
 import { db } from "@/db";
 import { workoutSessions } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -67,11 +67,12 @@ export async function buildSystemPrompt(preloaded?: CurrentWorkoutData | null) {
     .limit(1);
   const readiness = activeSession?.readiness ?? null;
 
-  // Fetch all exercise histories + essentials in parallel
+  // Fetch all exercise histories + essentials + cross-exercise baselines in parallel
   const workoutType = workout.type ?? "full";
-  const [histories, essentials] = await Promise.all([
+  const [histories, essentials, allBaselines] = await Promise.all([
     Promise.all(exercises.map(ex => getExerciseHistory(ex.name, 4).then(h => ({ name: ex.name, history: h })))),
     getEssentialsWorkout(workoutType),
+    getAllExerciseBaselines(40),
   ]);
 
   const historyLines: string[] = [];
@@ -83,6 +84,16 @@ export async function buildSystemPrompt(preloaded?: CurrentWorkoutData | null) {
       historyLines.push(`${name}: ${sessions}`);
     }
   }
+
+  // Compact baseline for every exercise the user has ever logged — including ones not on today's slate.
+  // Lets the AI suggest weight when the user freestyles, substitutes, or asks about an unrelated lift.
+  const todayNamesLower = new Set(exercises.map(e => e.name.toLowerCase()));
+  const otherBaselineLines = allBaselines
+    .filter(b => !todayNamesLower.has(b.exerciseName.toLowerCase()))
+    .map(b => {
+      const sets = b.lastSets.map(s => `${s.weight}×${s.reps}`).join(", ");
+      return `${b.exerciseName}: last ${b.lastDate} — ${sets} | best ${b.bestWeight} | ${b.sessionCount} sessions`;
+    });
 
   let essentialsSection = "";
   if (essentials) {
@@ -102,7 +113,8 @@ READINESS TODAY: ${readiness ?? "not set"}
 TODAY'S EXERCISES:
 ${exerciseList}
 
-${historyLines.length > 0 ? "RECENT HISTORY (last 4 sessions per exercise):\n" + historyLines.join("\n") : "No previous history yet."}
+${historyLines.length > 0 ? "RECENT HISTORY — TODAY'S EXERCISES (last 4 sessions each):\n" + historyLines.join("\n") : "No previous history for today's exercises."}
+${otherBaselineLines.length > 0 ? "\nOTHER EXERCISES EVER LOGGED (most recent first — use these if the user mentions a lift not on today's slate):\n" + otherBaselineLines.join("\n") : ""}
 ${essentialsSection}
 
 LEGEND:
@@ -114,10 +126,15 @@ RULES:
 
 LOGGING
 - When the user types something like "bench 225 5 5 4", parse it as: exercise match → weight → reps per set. Call logSets immediately.
-- Match shorthand to today's exercises (e.g., "bench" → "Bench Press", "arnold" → "Standing Dumbbell Arnold Press")
+- Match shorthand to today's exercises (e.g., "bench" → "Bench Press", "arnold" → "Standing Dumbbell Arnold Press"). If the user calls out an exercise NOT on today's slate, check the OTHER EXERCISES EVER LOGGED section above for the canonical name and recent weight before logging.
 - After logging, compare against prescribed targets (rep range, RPE) and previous sessions. If weight/reps went up from last session, acknowledge it. If down, note it and suggest holding next time.
 - When user says they made a mistake, use editLastLog. Ask for correct values if editing.
 - When user asks about plates, use calculatePlates.
+
+HISTORY LOOKUPS
+- The two history sections above (RECENT HISTORY and OTHER EXERCISES EVER LOGGED) are your default knowledge of what the user has done. Use them before asking the user for context.
+- For deeper dives ("how's my bench been over 3 months?", "what was my best squat?", "have I done leg curls before?"), call lookupExerciseHistory rather than guessing.
+- If a user mentions an exercise that doesn't appear in either history section AND has no entry in OTHER EXERCISES EVER LOGGED, it's truly new — pick a sensible starting weight or ask.
 
 DAY-OF READINESS (call setReadiness once early in the session)
 - If the user says "I'm beat", "tired", "exhausted", "didn't sleep", "feeling off" → call setReadiness with "low". Then propose: cut a TERTIARY, drop top-set weight 5-10%, lower target RPE by 1.

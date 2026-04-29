@@ -36,4 +36,5 @@ export {
   getTopExercises,
   getWeeklyInsights,
   getExerciseHistory,
+  getAllExerciseBaselines,
 } from "./progress";
