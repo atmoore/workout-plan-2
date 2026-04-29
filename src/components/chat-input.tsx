@@ -11,6 +11,12 @@ import { cancelSpeech } from "@/lib/speak";
 interface ChatInputProps {
   onSend: (text: string) => void;
   disabled: boolean;
+  // Increment to imperatively start the mic. Pair with continuous-voice mode
+  // in the parent so the assistant's TTS reply auto-hands the floor back.
+  autoListenTrigger?: number;
+  // Notifies parent when a send originated from voice — lets the parent decide
+  // whether to keep looping the mic after the next assistant reply.
+  onVoiceSend?: () => void;
 }
 
 const chips = [
@@ -20,7 +26,7 @@ const chips = [
   { label: "help", icon: HelpCircle },
 ] as const;
 
-export function ChatInput({ onSend, disabled }: ChatInputProps) {
+export function ChatInput({ onSend, disabled, autoListenTrigger, onVoiceSend }: ChatInputProps) {
   const [input, setInput] = useState("");
   const [showHelp, setShowHelp] = useState(true);
   const [hasSent, setHasSent] = useState(false);
@@ -50,10 +56,28 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     start((finalText) => {
       const cleaned = normalizeTranscript(finalText);
       if (!cleaned) return;
+      onVoiceSend?.();
       handleSend(cleaned);
       setInput("");
     });
   }
+
+  // External trigger: parent bumps autoListenTrigger to start the mic without a user tap.
+  // Used for continuous-voice mode after the assistant's TTS finishes.
+  useEffect(() => {
+    if (autoListenTrigger === undefined || autoListenTrigger === 0) return;
+    if (disabled || listening || recStatus === "unsupported") return;
+    cancelSpeech();
+    setInput("");
+    start((finalText) => {
+      const cleaned = normalizeTranscript(finalText);
+      if (!cleaned) return;
+      onVoiceSend?.();
+      handleSend(cleaned);
+      setInput("");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoListenTrigger]);
 
   // Keep cleanup-on-unmount tidy: stop recognition if input unmounts mid-listen.
   useEffect(() => {

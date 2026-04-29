@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Volume2, VolumeX } from "lucide-react";
+import { Volume2, VolumeX, Mic, MicOff } from "lucide-react";
 import { ChatMessage } from "@/components/chat-message";
 import { ChatInput } from "@/components/chat-input";
 import { WorkoutHeader } from "@/components/workout-header";
@@ -21,10 +21,26 @@ export default function ChatPage() {
   const [workoutName, setWorkoutName] = useState("Workout");
   const [workoutEnded, setWorkoutEnded] = useState(false);
   const [muted, setMutedState] = useState(false);
+  const [voiceLoop, setVoiceLoop] = useState(false);
+  const [autoListenTrigger, setAutoListenTrigger] = useState(0);
+  const lastSentViaVoiceRef = useRef(false);
 
   useEffect(() => {
     setMutedState(isMuted());
+    if (typeof window !== "undefined") {
+      setVoiceLoop(window.localStorage.getItem("voice_loop_mode") === "1");
+    }
   }, []);
+
+  function toggleVoiceLoop() {
+    setVoiceLoop((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("voice_loop_mode", next ? "1" : "0");
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "instant" });
@@ -47,10 +63,11 @@ export default function ChatPage() {
     }
   }, [messages]);
 
-  // Speak each completed assistant reply once.
+  // Speak each completed assistant reply once. Also drive the continuous-voice loop:
+  // when TTS ends and the last user turn came from the mic (and loop mode is on),
+  // automatically reopen the mic so the user doesn't need to tap.
   const isStreaming = status === "streaming" || status === "submitted";
   useEffect(() => {
-    if (muted) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
     if (isStreaming) return;
@@ -60,11 +77,19 @@ export default function ChatPage() {
       .map((p) => (p.type === "text" ? p.text : ""))
       .join(" ")
       .trim();
-    if (text) {
-      spokenIdsRef.current.add(last.id);
-      speak(text);
+
+    spokenIdsRef.current.add(last.id);
+    const shouldRelisten = voiceLoop && lastSentViaVoiceRef.current && !workoutEnded;
+    const onSpeechEnd = shouldRelisten
+      ? () => setAutoListenTrigger((n) => n + 1)
+      : undefined;
+
+    if (muted || !text) {
+      onSpeechEnd?.();
+      return;
     }
-  }, [messages, isStreaming, muted]);
+    speak(text, onSpeechEnd);
+  }, [messages, isStreaming, muted, voiceLoop, workoutEnded]);
 
   // Fetch workout name and auto-send greeting on mount
   useEffect(() => {
@@ -101,7 +126,22 @@ export default function ChatPage() {
   return (
     <div className="flex h-[100dvh] flex-col">
       <WorkoutHeader workoutName={workoutName} />
-      <div className="flex items-center justify-end border-b border-zinc-900 px-4 py-1.5">
+      <div className="flex items-center justify-end gap-2 border-b border-zinc-900 px-4 py-1.5">
+        <button
+          onClick={toggleVoiceLoop}
+          className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs active:bg-zinc-800 ${
+            voiceLoop ? "text-emerald-400" : "text-zinc-500"
+          }`}
+          aria-label={voiceLoop ? "Disable continuous voice" : "Enable continuous voice"}
+          title="Continuous voice: assistant replies, then mic auto-resumes"
+        >
+          {voiceLoop ? (
+            <Mic className="h-4 w-4" />
+          ) : (
+            <MicOff className="h-4 w-4" />
+          )}
+          <span>{voiceLoop ? "Hands-free" : "Tap-to-talk"}</span>
+        </button>
         <button
           onClick={toggleMute}
           className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 active:bg-zinc-800"
@@ -146,8 +186,15 @@ export default function ChatPage() {
         </div>
       ) : (
         <ChatInput
-          onSend={(text) => sendMessage({ text })}
+          onSend={(text) => {
+            lastSentViaVoiceRef.current = false;
+            sendMessage({ text });
+          }}
           disabled={isStreaming}
+          autoListenTrigger={autoListenTrigger}
+          onVoiceSend={() => {
+            lastSentViaVoiceRef.current = true;
+          }}
         />
       )}
     </div>
