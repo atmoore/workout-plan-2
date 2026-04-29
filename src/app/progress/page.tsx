@@ -1,12 +1,12 @@
 import { getWorkoutHistory, getExerciseMaxes, getTopExercises, getWeeklyInsights } from "@/db/queries";
-import { auth } from "@clerk/nextjs/server";
+import { getUserId } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ProgressView } from "@/components/progress-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProgressPage() {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) redirect("/sign-in");
 
   const [history, maxes, topExercises, weeklyInsights] = await Promise.all([

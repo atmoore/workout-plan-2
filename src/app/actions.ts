@@ -2,14 +2,13 @@
 
 import { db } from "@/db";
 import { exercisePrescriptions, userApiKeys } from "@/db/schema";
-import { auth } from "@clerk/nextjs/server";
+import { requireUserId } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { encryptString } from "@/lib/crypto";
 
 export async function revertPrescriptionAction(prescriptionId: number) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Not authenticated");
+  const userId = await requireUserId();
   // Scope by userId so a request can't deactivate another user's prescription.
   await db
     .update(exercisePrescriptions)
@@ -19,8 +18,7 @@ export async function revertPrescriptionAction(prescriptionId: number) {
 }
 
 export async function saveApiKeyAction(plaintextKey: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Not authenticated");
+  const userId = await requireUserId();
   const trimmed = plaintextKey.trim();
   if (!trimmed.startsWith("sk-ant-")) {
     throw new Error("That doesn't look like an Anthropic API key (should start with sk-ant-).");
@@ -43,8 +41,7 @@ export async function saveApiKeyAction(plaintextKey: string) {
 }
 
 export async function removeApiKeyAction() {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Not authenticated");
+  const userId = await requireUserId();
   await db.delete(userApiKeys).where(eq(userApiKeys.userId, userId));
   revalidatePath("/settings");
 }

@@ -1,4 +1,4 @@
-import { auth } from "@clerk/nextjs/server";
+import { getUserId, SINGLE_USER_MODE } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { userApiKeys } from "@/db/schema";
@@ -8,7 +8,7 @@ import { SettingsClient } from "./settings-client";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) redirect("/sign-in");
 
   const [keyRow] = await db
@@ -26,6 +26,7 @@ export default async function SettingsPage() {
       hasKey={!!keyRow}
       createdAt={keyRow?.createdAt?.toISOString() ?? null}
       lastUsedAt={keyRow?.lastUsedAt?.toISOString() ?? null}
+      singleUserMode={SINGLE_USER_MODE}
     />
   );
 }

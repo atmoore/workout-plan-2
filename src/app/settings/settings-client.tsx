@@ -9,9 +9,10 @@ interface SettingsClientProps {
   hasKey: boolean;
   createdAt: string | null;
   lastUsedAt: string | null;
+  singleUserMode: boolean;
 }
 
-export function SettingsClient({ hasKey, createdAt, lastUsedAt }: SettingsClientProps) {
+export function SettingsClient({ hasKey, createdAt, lastUsedAt, singleUserMode }: SettingsClientProps) {
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -44,7 +45,7 @@ export function SettingsClient({ hasKey, createdAt, lastUsedAt }: SettingsClient
     <div className="flex flex-col gap-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-zinc-50 tracking-tight">Settings</h1>
-        <UserButton />
+        {!singleUserMode && <UserButton />}
       </div>
 
       {/* API Key section */}

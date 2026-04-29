@@ -1,5 +1,5 @@
 import { getCurrentWorkout } from "@/db/queries";
-import { auth } from "@clerk/nextjs/server";
+import { getUserId } from "@/lib/auth";
 import { db } from "@/db";
 import { workoutSessions, setLogs } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -7,7 +7,7 @@ import { eq, and } from "drizzle-orm";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) return Response.json({ error: "Not authenticated" }, { status: 401 });
 
   const data = await getCurrentWorkout(userId);

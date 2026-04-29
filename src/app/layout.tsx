@@ -5,6 +5,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { BottomNav } from "@/components/bottom-nav";
+import { SINGLE_USER_MODE } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "PPL Tracker",
@@ -31,6 +32,20 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const shell = (
+    <html lang="en" className={cn("dark", GeistSans.variable, GeistMono.variable, "font-sans")}>
+      <body className="font-sans antialiased bg-zinc-950 text-zinc-50">
+        <main className="mx-auto max-w-md">
+          {children}
+        </main>
+        <BottomNav />
+      </body>
+    </html>
+  );
+
+  // In single-user mode, ClerkProvider would throw without keys. Skip it.
+  if (SINGLE_USER_MODE) return shell;
+
   return (
     <ClerkProvider
       appearance={{
@@ -44,14 +59,7 @@ export default function RootLayout({
         },
       }}
     >
-      <html lang="en" className={cn("dark", GeistSans.variable, GeistMono.variable, "font-sans")}>
-        <body className="font-sans antialiased bg-zinc-950 text-zinc-50">
-          <main className="mx-auto max-w-md">
-            {children}
-          </main>
-          <BottomNav />
-        </body>
-      </html>
+      {shell}
     </ClerkProvider>
   );
 }

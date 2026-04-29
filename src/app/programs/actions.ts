@@ -1,15 +1,14 @@
 "use server";
 
 import { switchProgram } from "@/db/queries";
-import { auth } from "@clerk/nextjs/server";
+import { requireUserId } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { workoutSessions } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 
 export async function switchProgramAction(programId: number) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Not authenticated");
+  const userId = await requireUserId();
 
   // Mark any active sessions as skipped before switching — scoped to this user.
   await db

@@ -1,12 +1,12 @@
 import { db } from "@/db";
 import { workoutSessions, setLogs, workoutTemplates } from "@/db/schema";
-import { auth } from "@clerk/nextjs/server";
+import { getUserId } from "@/lib/auth";
 import { eq, desc, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) return Response.json({ error: "Not authenticated" }, { status: 401 });
   // Single join query: sessions + templates + set logs
   const data = await db

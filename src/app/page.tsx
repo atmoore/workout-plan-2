@@ -1,5 +1,5 @@
 import { getWeekWorkouts, getAllPrograms, cleanupAbandonedSessions, ensureUserProfile } from "@/db/queries";
-import { auth } from "@clerk/nextjs/server";
+import { getUserId } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { TodayView } from "@/components/today-view";
 import { Onboarding } from "@/components/onboarding";
@@ -7,7 +7,7 @@ import { Onboarding } from "@/components/onboarding";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) redirect("/sign-in");
 
   await ensureUserProfile(userId);

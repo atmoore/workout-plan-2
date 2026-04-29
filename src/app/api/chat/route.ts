@@ -1,6 +1,6 @@
 import { convertToModelMessages, streamText, UIMessage } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { auth } from "@clerk/nextjs/server";
+import { getUserId } from "@/lib/auth";
 import { buildSystemMessages } from "@/lib/chat-context";
 import { db } from "@/db";
 import { chatMessages, userApiKeys } from "@/db/schema";
@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) {
     return Response.json({ error: "Not authenticated" }, { status: 401 });
   }

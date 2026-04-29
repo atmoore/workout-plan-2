@@ -1,12 +1,12 @@
 import { getAllProgramsWithDetails, getUserProfile } from "@/db/queries";
-import { auth } from "@clerk/nextjs/server";
+import { getUserId } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ProgramList } from "@/components/program-list";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProgramsPage() {
-  const { userId } = await auth();
+  const userId = await getUserId();
   if (!userId) redirect("/sign-in");
 
   const [programs, profile] = await Promise.all([
