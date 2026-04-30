@@ -41,10 +41,11 @@ export default async function RootLayout({
     </html>
   );
 
-  // Read at request time, not module load — Turbopack/Next was inlining the
-  // module-level constant during build and baking in the wrong value.
-  const isSingleUser = process.env.SINGLE_USER_MODE === "true";
-  if (isSingleUser) return shell;
+  // Read at request time via dynamic property access, not module load —
+  // Turbopack inlines `process.env.X` literals during build, so we need an
+  // indirection to keep this honest at runtime.
+  const { isSingleUserMode } = await import("@/lib/auth");
+  if (isSingleUserMode()) return shell;
 
   // Lazy-import Clerk only when we actually need it. Top-level imports of
   // @clerk/nextjs cause it to validate env vars at module load, which breaks

@@ -8,12 +8,18 @@
 // mode (no Clerk keys set) breaks server-side rendering. The dynamic import
 // inside the multi-user branch only runs when we know keys are present.
 
-export const SINGLE_USER_MODE = process.env.SINGLE_USER_MODE === "true";
+import { readBoolEnv } from "./runtime-env";
+
 export const SINGLE_USER_ID = "owner";
+
+// Reads at every call so the value is never inlined at build time.
+export function isSingleUserMode(): boolean {
+  return readBoolEnv("SINGLE_USER_MODE");
+}
 
 // Returns the user id, or null if the request is unauthenticated (multi-user mode only).
 export async function getUserId(): Promise<string | null> {
-  if (SINGLE_USER_MODE) return SINGLE_USER_ID;
+  if (isSingleUserMode()) return SINGLE_USER_ID;
   const { auth } = await import("@clerk/nextjs/server");
   const { userId } = await auth();
   return userId;

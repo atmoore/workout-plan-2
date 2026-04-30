@@ -1,4 +1,4 @@
-import { getUserId, SINGLE_USER_MODE } from "@/lib/auth";
+import { getUserId, isSingleUserMode } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { userApiKeys } from "@/db/schema";
@@ -26,7 +26,7 @@ export default async function SettingsPage() {
       hasKey={!!keyRow}
       createdAt={keyRow?.createdAt?.toISOString() ?? null}
       lastUsedAt={keyRow?.lastUsedAt?.toISOString() ?? null}
-      singleUserMode={SINGLE_USER_MODE}
+      singleUserMode={isSingleUserMode()}
     />
   );
 }
