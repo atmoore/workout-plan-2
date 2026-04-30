@@ -1,9 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { UserButton } from "@clerk/nextjs";
+import dynamic from "next/dynamic";
 import { Key, Check, AlertTriangle, ExternalLink } from "lucide-react";
 import { saveApiKeyAction, removeApiKeyAction } from "@/app/actions";
+
+// Lazy-load Clerk's UserButton — never instantiated in single-user mode,
+// avoids hitting Clerk's env validation on import.
+const UserButton = dynamic(() => import("@clerk/nextjs").then((m) => m.UserButton), {
+  ssr: false,
+});
 
 interface SettingsClientProps {
   hasKey: boolean;

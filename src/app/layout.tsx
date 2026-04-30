@@ -1,11 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
-import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { BottomNav } from "@/components/bottom-nav";
-import { SINGLE_USER_MODE } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "PPL Tracker",
@@ -27,7 +25,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
@@ -43,9 +41,15 @@ export default function RootLayout({
     </html>
   );
 
-  // In single-user mode, ClerkProvider would throw without keys. Skip it.
-  if (SINGLE_USER_MODE) return shell;
+  // Read at request time, not module load — Turbopack/Next was inlining the
+  // module-level constant during build and baking in the wrong value.
+  const isSingleUser = process.env.SINGLE_USER_MODE === "true";
+  if (isSingleUser) return shell;
 
+  // Lazy-import Clerk only when we actually need it. Top-level imports of
+  // @clerk/nextjs cause it to validate env vars at module load, which breaks
+  // single-user deployments.
+  const { ClerkProvider } = await import("@clerk/nextjs");
   return (
     <ClerkProvider
       appearance={{
