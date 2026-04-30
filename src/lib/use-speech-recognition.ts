@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { acquireAudioSession, releaseAudioSession } from "./audio-session";
 
 type SpeechRecognitionEventLike = {
   resultIndex: number;
@@ -151,6 +152,22 @@ export function useSpeechRecognition(opts?: { continuous?: boolean }) {
   const recRef = useRef<SpeechRecognitionInstance | null>(null);
   const finalHandlerRef = useRef<((text: string) => void) | null>(null);
   const wantsListeningRef = useRef(false);
+  // Tracks whether we currently hold the shared audio session. Decoupled from
+  // wantsListeningRef so we can release on errors/cleanup without losing the
+  // user's intent, and re-acquire cleanly on retry.
+  const heldSessionRef = useRef(false);
+  const acquire = () => {
+    if (!heldSessionRef.current) {
+      heldSessionRef.current = true;
+      acquireAudioSession();
+    }
+  };
+  const release = () => {
+    if (heldSessionRef.current) {
+      heldSessionRef.current = false;
+      releaseAudioSession();
+    }
+  };
 
   useEffect(() => {
     if (!supported) return;
@@ -169,6 +186,7 @@ export function useSpeechRecognition(opts?: { continuous?: boolean }) {
     rec.onerror = (e) => {
       setError(e.error || "speech_error");
       setRuntimeStatus("error");
+      release();
     };
     rec.onend = () => {
       setInterim("");
@@ -181,6 +199,7 @@ export function useSpeechRecognition(opts?: { continuous?: boolean }) {
         }
       }
       setRuntimeStatus("idle");
+      release();
     };
     rec.onresult = (event) => {
       let interimText = "";
@@ -204,6 +223,7 @@ export function useSpeechRecognition(opts?: { continuous?: boolean }) {
       wantsListeningRef.current = false;
       try { rec.abort(); } catch { /* noop */ }
       recRef.current = null;
+      release();
     };
   }, [supported, opts?.continuous]);
 
@@ -212,11 +232,13 @@ export function useSpeechRecognition(opts?: { continuous?: boolean }) {
     finalHandlerRef.current = onFinal;
     setError(null);
     wantsListeningRef.current = true;
+    acquire();
     try {
       recRef.current?.start();
     } catch {
       // already started — ignore
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supported]);
 
   const stop = useCallback(() => {
@@ -226,6 +248,8 @@ export function useSpeechRecognition(opts?: { continuous?: boolean }) {
     } catch {
       // noop
     }
+    release();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return { status, interim, error, start, stop };

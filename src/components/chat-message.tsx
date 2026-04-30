@@ -167,10 +167,16 @@ function PlateCard({
 export function ChatMessage({ message }: { message: UIMessage }) {
   const isUser = message.role === "user";
 
-  // Separate text parts from tool-result parts
-  const textParts = message.parts.filter(
-    (p) => p.type === "text" && p.text.replace(/\*+/g, "").trim().length > 0
-  );
+  // Collapse all visible text parts into one string. Rendering multiple
+  // <Streamdown> siblings was causing internal-key collisions during streaming
+  // because each instance hashes its own AST nodes; one instance per message
+  // sidesteps that.
+  const text = message.parts
+    .filter((p) => p.type === "text")
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("\n\n")
+    .trim();
+  const hasText = text.replace(/\*+/g, "").trim().length > 0;
   const toolParts = message.parts.filter((p) => p.type !== "text");
 
   return (
@@ -181,7 +187,7 @@ export function ChatMessage({ message }: { message: UIMessage }) {
       )}
     >
       {/* Text bubble */}
-      {textParts.length > 0 && (
+      {hasText && (
         <div
           className={cn(
             "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm",
@@ -190,25 +196,26 @@ export function ChatMessage({ message }: { message: UIMessage }) {
               : "bg-zinc-800 text-zinc-100"
           )}
         >
-          {textParts.map((part, i) =>
-            part.type === "text" ? (
-              isUser ? (
-                <span key={i} className="whitespace-pre-wrap">
-                  {part.text}
-                </span>
-              ) : (
-                <MessageResponse key={i}>{part.text}</MessageResponse>
-              )
-            ) : null
+          {isUser ? (
+            <span className="whitespace-pre-wrap">{text}</span>
+          ) : (
+            <MessageResponse>{text}</MessageResponse>
           )}
         </div>
       )}
 
       {/* Tool result cards — rendered outside the bubble for breathing room */}
       {toolParts.map((part, i) => {
+        // Use toolCallId when present so keys are stable across streaming
+        // re-renders. Fall back to index for parts that don't carry one.
+        const key =
+          "toolCallId" in part && typeof part.toolCallId === "string"
+            ? part.toolCallId
+            : `part-${i}`;
+
         if (part.type === "tool-logSets" && part.state === "output-available") {
           return (
-            <div key={i} className="w-[85%]">
+            <div key={key} className="w-[85%]">
               <LoggedCard
                 result={
                   part.output as {
@@ -226,7 +233,7 @@ export function ChatMessage({ message }: { message: UIMessage }) {
           part.state === "output-available"
         ) {
           return (
-            <div key={i} className="w-[85%]">
+            <div key={key} className="w-[85%]">
               <EndWorkoutCard
                 result={
                   part.output as {
@@ -245,7 +252,7 @@ export function ChatMessage({ message }: { message: UIMessage }) {
           part.state === "output-available"
         ) {
           return (
-            <div key={i} className="w-[85%]">
+            <div key={key} className="w-[85%]">
               <EditLogCard
                 result={
                   part.output as {
@@ -267,7 +274,7 @@ export function ChatMessage({ message }: { message: UIMessage }) {
           part.state === "output-available"
         ) {
           return (
-            <div key={i} className="w-[85%]">
+            <div key={key} className="w-[85%]">
               <PlateCard
                 result={
                   part.output as {

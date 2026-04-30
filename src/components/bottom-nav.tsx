@@ -6,9 +6,9 @@ import { CalendarDays, MessageSquare, TrendingUp, Dumbbell, Settings } from "luc
 
 const tabs = [
   { href: "/", label: "Today", icon: CalendarDays },
-  { href: "/programs", label: "Programs", icon: Dumbbell },
   { href: "/chat", label: "Chat", icon: MessageSquare },
   { href: "/progress", label: "Progress", icon: TrendingUp },
+  { href: "/programs", label: "Programs", icon: Dumbbell },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
