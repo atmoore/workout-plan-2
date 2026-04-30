@@ -6,7 +6,10 @@
 
 export function readEnv(name: string): string | undefined {
   // Disable static analysis: dynamic property access against a runtime string.
-  return process.env[name];
+  // Trim — Vercel CLI's `echo "x" | vercel env add` stored values with a
+  // trailing newline, which silently broke equality checks.
+  const v = process.env[name];
+  return v?.trim();
 }
 
 export function readBoolEnv(name: string): boolean {
